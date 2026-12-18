@@ -6,8 +6,11 @@ from frappe.query_builder.functions import Sum
 from frappe.utils import flt, getdate
 
 from india_payroll.india_payroll.company_settings import is_statutory_enabled
+from india_payroll.india_payroll.statutory_components import get_statutory_component
 from india_payroll.india_payroll.utils import get_slip_ssa_values
 
+# Default names. Payroll Settings can name another component, so read the
+# name in use with get_statutory_component().
 PT_SALARY_COMPONENT = "Professional Tax"
 
 # ---------------------------------------------------------------------------
@@ -248,12 +251,13 @@ def apply_professional_tax(doc, method=None) -> None:
 	if not employment_state or employment_state not in STATE_PT_CONFIG:
 		return
 
-	if not frappe.db.exists("Salary Component", PT_SALARY_COMPONENT):
+	pt_component = get_statutory_component("professional_tax")
+	if not frappe.db.exists("Salary Component", pt_component):
 		frappe.msgprint(
 			frappe._(
 				"Salary Component <b>{0}</b> not found. "
 				"Please create it to enable professional tax deduction."
-			).format(PT_SALARY_COMPONENT),
+			).format(pt_component),
 			indicator="orange",
 			alert=True,
 		)
@@ -431,7 +435,7 @@ def _cumulative_pt_deducted(
 			& (SalarySlip.docstatus == 1)
 			& (SalarySlip.start_date >= period_start)
 			& (SalarySlip.end_date <= period_end)
-			& (SalaryDetail.salary_component == PT_SALARY_COMPONENT)
+			& (SalaryDetail.salary_component == get_statutory_component("professional_tax"))
 			& (SalaryDetail.parentfield == "deductions")
 		)
 	)
@@ -451,13 +455,14 @@ def _update_pt_in_salary_slip(doc, pt_amount: float) -> None:
 	immediately after this hook in ``calculate_net_pay``) recomputes totals.
 	"""
 	# Remove any existing PT row (e.g. from a previous save or manual entry)
-	doc.deductions = [d for d in doc.deductions if d.salary_component != PT_SALARY_COMPONENT]
+	pt_component = get_statutory_component("professional_tax")
+	doc.deductions = [d for d in doc.deductions if d.salary_component != pt_component]
 
 	if pt_amount > 0:
 		doc.append(
 			"deductions",
 			{
-				"salary_component": PT_SALARY_COMPONENT,
+				"salary_component": pt_component,
 				"amount": flt(pt_amount),
 			},
 		)

@@ -1,6 +1,7 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+from india_payroll.india_payroll.statutory_components import component_setting_field
 from india_payroll.india_payroll.tax_exemption_setup import setup_tax_exemption_categories
 from india_payroll.telemetry import record_install
 
@@ -204,11 +205,12 @@ def get_custom_fields():
 				"fieldtype": "Check",
 				"insert_after": "india_payroll_professional_tax_section",
 			},
+			component_setting_field("professional_tax", insert_after="enable_professional_tax"),
 			{
 				"fieldname": "india_payroll_esic_section",
 				"label": "Employee State Insurance",
 				"fieldtype": "Section Break",
-				"insert_after": "enable_professional_tax",
+				"insert_after": "professional_tax_component",
 				"collapsible": 1,
 				"collapsible_depends_on": "eval:doc.enable_esic",
 			},
@@ -226,11 +228,13 @@ def get_custom_fields():
 				"depends_on": "eval:doc.enable_esic && !doc.enable_multi_company_payroll",
 				"translatable": 0,
 			},
+			component_setting_field("esi_employee", insert_after="esic_registration_number"),
+			component_setting_field("esi_employer", insert_after="esi_employee_component"),
 			{
 				"fieldname": "india_payroll_lwf_section",
 				"label": "Labour Welfare Fund",
 				"fieldtype": "Section Break",
-				"insert_after": "esic_registration_number",
+				"insert_after": "esi_employer_component",
 				"collapsible": 1,
 				"collapsible_depends_on": "eval:doc.enable_lwf",
 			},
@@ -240,11 +244,12 @@ def get_custom_fields():
 				"fieldtype": "Check",
 				"insert_after": "india_payroll_lwf_section",
 			},
+			component_setting_field("lwf", insert_after="enable_lwf"),
 			{
 				"fieldname": "india_payroll_epf_section",
 				"label": "Employee Provident Fund",
 				"fieldtype": "Section Break",
-				"insert_after": "enable_lwf",
+				"insert_after": "lwf_component",
 				"collapsible": 1,
 				"collapsible_depends_on": "eval:doc.enable_epf",
 			},
@@ -263,11 +268,17 @@ def get_custom_fields():
 				"translatable": 0,
 				"description": "EPFO Establishment Code used in the ECR file header.",
 			},
+			component_setting_field("epf_employee", insert_after="epf_establishment_code"),
+			component_setting_field("vpf", insert_after="epf_employee_component"),
+			component_setting_field("epf_employer", insert_after="vpf_component"),
+			component_setting_field("eps", insert_after="epf_employer_component"),
+			component_setting_field("edli", insert_after="eps_component"),
+			component_setting_field("epf_admin", insert_after="edli_component"),
 			{
 				"fieldname": "india_payroll_tds_section",
 				"label": "TDS Filing",
 				"fieldtype": "Section Break",
-				"insert_after": "epf_establishment_code",
+				"insert_after": "epf_admin_component",
 				"collapsible": 1,
 				"collapsible_depends_on": "eval:doc.enable_tds_filing",
 				"description": (

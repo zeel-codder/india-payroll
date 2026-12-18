@@ -9,11 +9,12 @@ import frappe
 from frappe.utils import flt
 
 from india_payroll.india_payroll import epf, esi
+from india_payroll.india_payroll.statutory_components import get_statutory_components
 from india_payroll.india_payroll.utils import get_slip_ssa_values
 
 CONTRIBUTION_SOURCES = (esi.get_employer_contributions, epf.get_employer_contributions)
 
-LEFT_OUT_OF_OFFER = (epf.EDLI_COMPONENT, epf.EPF_ADMIN_COMPONENT)
+LEFT_OUT_OF_OFFER_KEYS = ("edli", "epf_admin")
 
 # assignment fields the sources read
 CONFIG_FIELDS = ("is_person_with_disability", "epf_applicable", "contribute_on_actual_pf_wage", "eps_member")
@@ -86,4 +87,4 @@ def set_slip_employer_contributions(doc) -> None:
 
 
 def get_components_left_out_of_offer() -> tuple[str, ...]:
-	return LEFT_OUT_OF_OFFER
+	return get_statutory_components(*LEFT_OUT_OF_OFFER_KEYS)

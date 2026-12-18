@@ -5,8 +5,11 @@ import frappe
 from frappe.utils import flt, getdate
 
 from india_payroll.india_payroll.company_settings import is_statutory_enabled
+from india_payroll.india_payroll.statutory_components import get_statutory_component
 from india_payroll.india_payroll.utils import get_slip_ssa_values
 
+# Default names. Payroll Settings can name another component, so read the
+# name in use with get_statutory_component().
 LWF_SALARY_COMPONENT = "Labour Welfare Fund"
 
 # State-wise Labour Welfare Fund configuration (as of May 2026)
@@ -55,12 +58,13 @@ def apply_lwf(doc, method=None) -> None:
 	if not doc.salary_structure:
 		return
 
-	if not frappe.db.exists("Salary Component", LWF_SALARY_COMPONENT):
+	lwf_component = get_statutory_component("lwf")
+	if not frappe.db.exists("Salary Component", lwf_component):
 		frappe.msgprint(
 			frappe._(
 				"Salary Component <b>{0}</b> not found. "
 				"Please reinstall the India Payroll app or create it manually."
-			).format(LWF_SALARY_COMPONENT),
+			).format(lwf_component),
 			indicator="orange",
 			alert=True,
 		)
@@ -104,19 +108,20 @@ def _is_deduction_month(frequency: str, month: int) -> bool:
 
 def _remove_lwf_component(doc) -> None:
 	"""Remove the LWF salary component from deductions."""
-	doc.deductions = [d for d in doc.deductions if d.salary_component != LWF_SALARY_COMPONENT]
+	lwf_component = get_statutory_component("lwf")
+	doc.deductions = [d for d in doc.deductions if d.salary_component != lwf_component]
 
 
 def _update_lwf_in_salary_slip(doc, employee_amount: float) -> None:
 	"""Replace any existing LWF deduction row with the flat amount for this period."""
 	# Remove stale row first to avoid duplicates
-	doc.deductions = [d for d in doc.deductions if d.salary_component != LWF_SALARY_COMPONENT]
+	_remove_lwf_component(doc)
 
 	if employee_amount > 0:
 		doc.append(
 			"deductions",
 			{
-				"salary_component": LWF_SALARY_COMPONENT,
+				"salary_component": get_statutory_component("lwf"),
 				"amount": employee_amount,
 			},
 		)
