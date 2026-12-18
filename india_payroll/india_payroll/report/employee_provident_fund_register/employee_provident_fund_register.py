@@ -14,12 +14,11 @@ from india_payroll.india_payroll.company_settings import (
 	is_multi_company_enabled,
 )
 from india_payroll.india_payroll.epf import (
-	EPF_EMPLOYEE_COMPONENT,
 	EPF_EMPLOYER_RATE,
 	EPS_RATE,
-	VPF_COMPONENT,
 	_epfo_round,
 	cap_pf_wage,
+	get_employee_components,
 	get_epf_wage_ceilings,
 	get_eps_ceilings,
 	get_eps_wage,
@@ -224,8 +223,8 @@ def get_data(filters):
 	for s in slips:
 		totals = totals_by_slip.get(s.slip, {})
 		pf_wage = flt(totals.get("pf_wage"))
-		employee_epf = flt(totals.get(EPF_EMPLOYEE_COMPONENT))
-		vpf = flt(totals.get(VPF_COMPONENT))
+		employee_epf = flt(totals.get("employee_epf"))
+		vpf = flt(totals.get("vpf"))
 
 		contribute_on_actual = bool(s.get("contribute_on_actual_pf_wage"))
 		ceilings = get_epf_wage_ceilings(
@@ -292,7 +291,7 @@ def _filter_in_scope(slips, totals_by_slip, applicable_companies):
 
 
 def _has_epf_contribution(totals: dict) -> bool:
-	return flt(totals.get(EPF_EMPLOYEE_COMPONENT)) > 0 or flt(totals.get(VPF_COMPONENT)) > 0
+	return flt(totals.get("employee_epf")) > 0 or flt(totals.get("vpf")) > 0
 
 
 def _aggregate_salary_detail(slip_names: list[str]) -> dict:
@@ -303,7 +302,7 @@ def _aggregate_salary_detail(slip_names: list[str]) -> dict:
 	``epf.is_pf_wage_component``), and anything sourced from an Additional
 	Salary (arrears/incentives) is excluded.
 
-	Returns: { slip_name: { "pf_wage": ..., "Provident Fund": ..., "Voluntary Provident Fund": ... } }
+	Returns: { slip_name: { "pf_wage": ..., "employee_epf": ..., "vpf": ... } }
 	"""
 	if not slip_names:
 		return {}
@@ -317,6 +316,9 @@ def _aggregate_salary_detail(slip_names: list[str]) -> dict:
 		fields=["parent", "parentfield", "salary_component", "amount", "additional_salary"],
 	)
 
+	employee_epf_component, vpf_component = get_employee_components()
+	total_key_by_component = {employee_epf_component: "employee_epf", vpf_component: "vpf"}
+
 	totals: dict[str, dict] = {}
 	for r in rows:
 		bucket = totals.setdefault(r.parent, {})
@@ -327,11 +329,9 @@ def _aggregate_salary_detail(slip_names: list[str]) -> dict:
 			if not is_pf_wage_component(r.salary_component):
 				continue
 			bucket["pf_wage"] = flt(bucket.get("pf_wage")) + flt(r.amount)
-		elif r.parentfield == "deductions" and r.salary_component in (
-			EPF_EMPLOYEE_COMPONENT,
-			VPF_COMPONENT,
-		):
-			bucket[r.salary_component] = flt(bucket.get(r.salary_component)) + flt(r.amount)
+		elif r.parentfield == "deductions" and r.salary_component in total_key_by_component:
+			total_key = total_key_by_component[r.salary_component]
+			bucket[total_key] = flt(bucket.get(total_key)) + flt(r.amount)
 	return totals
 
 

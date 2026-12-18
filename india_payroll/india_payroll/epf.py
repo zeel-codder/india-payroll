@@ -8,11 +8,19 @@ import frappe
 from frappe.utils import add_days, add_years, date_diff, flt, getdate
 
 from india_payroll.india_payroll.company_settings import is_statutory_enabled
+from india_payroll.india_payroll.statutory_components import (
+	get_statutory_component,
+	get_statutory_components,
+)
 from india_payroll.india_payroll.utils import get_slip_ssa_values
 
 # Employee deductions (reduce net pay).  Employer EPF/EPS/EDLI/Admin are
 # components of type "Employer Contribution", computed by
 # ``get_employer_contributions`` for both the slip and CTC.
+#
+# These are the default names. Payroll Settings can name another component,
+# so read the names in use with ``get_employee_components`` and
+# ``get_employer_components``.
 EPF_EMPLOYEE_COMPONENT = "Provident Fund"
 VPF_COMPONENT = "Voluntary Provident Fund"
 
@@ -24,6 +32,20 @@ EDLI_COMPONENT = "Employees Deposit Linked Insurance"
 EPF_ADMIN_COMPONENT = "EPF Admin Charges"
 
 EPF_EMPLOYER_COMPONENTS = (EPF_EMPLOYER_COMPONENT, EPS_COMPONENT, EDLI_COMPONENT, EPF_ADMIN_COMPONENT)
+
+EPF_EMPLOYEE_COMPONENT_KEYS = ("epf_employee", "vpf")
+EPF_EMPLOYER_COMPONENT_KEYS = ("epf_employer", "eps", "edli", "epf_admin")
+
+
+def get_employee_components() -> tuple[str, ...]:
+	"""The employee EPF and VPF components in use, in that order."""
+	return get_statutory_components(*EPF_EMPLOYEE_COMPONENT_KEYS)
+
+
+def get_employer_components() -> tuple[str, ...]:
+	"""The employer EPF, EPS, EDLI and admin charges components in use, in that order."""
+	return get_statutory_components(*EPF_EMPLOYER_COMPONENT_KEYS)
+
 
 # --- Statutory constants --------------------------------------------------
 EPF_WAGE_CEILING = 25_000  # PF / EPS / EDLI statutory ceiling (S.O. 5109(E))
@@ -153,7 +175,8 @@ def get_employer_contributions(earnings, config, *, paid_field="amount", company
 	if not is_statutory_enabled("epf", company) or not config.get("epf_applicable"):
 		return {}
 
-	amounts = dict.fromkeys(EPF_EMPLOYER_COMPONENTS, 0.0)
+	employer_epf_component, eps_component, edli_component, admin_component = get_employer_components()
+	amounts = dict.fromkeys((employer_epf_component, eps_component, edli_component, admin_component), 0.0)
 
 	pf_wage = sum(flt(e.get(paid_field)) for e in earnings if _is_pf_wage_row(e))
 	if pf_wage <= 0:
@@ -180,10 +203,10 @@ def get_employer_contributions(earnings, config, *, paid_field="amount", company
 	eps = _epfo_round(eps_wages * EPS_RATE)
 	amounts.update(
 		{
-			EPF_EMPLOYER_COMPONENT: max(0, _epfo_round(epf_base * EPF_EMPLOYER_RATE) - eps),
-			EPS_COMPONENT: eps,
-			EDLI_COMPONENT: _epfo_round(pf_wage_capped * EDLI_RATE),
-			EPF_ADMIN_COMPONENT: _epfo_round(epf_base * EPF_ADMIN_RATE),
+			employer_epf_component: max(0, _epfo_round(epf_base * EPF_EMPLOYER_RATE) - eps),
+			eps_component: eps,
+			edli_component: _epfo_round(pf_wage_capped * EDLI_RATE),
+			admin_component: _epfo_round(epf_base * EPF_ADMIN_RATE),
 		}
 	)
 	return amounts
@@ -312,8 +335,8 @@ def get_eps_ceilings(
 
 def _required_components_exist() -> bool:
 	"""Both employee-side EPF salary components must exist before we inject rows."""
-	for name in EPF_EMPLOYEE_COMPONENTS:
-		if not frappe.db.exists("Salary Component", name):
+	for employee_component in get_employee_components():
+		if not frappe.db.exists("Salary Component", employee_component):
 			return False
 	return True
 
@@ -369,24 +392,26 @@ def _compute_vpf(doc, epf_base: float, *, vpf_mode=None, vpf_percentage=None, vp
 
 def _apply_epf_components(doc, *, employee_epf: float, vpf: float) -> None:
 	"""Replace any existing employee EPF rows on the slip with fresh amounts."""
-	doc.deductions = [d for d in doc.deductions if d.salary_component not in EPF_EMPLOYEE_COMPONENTS]
+	_remove_epf_components(doc)
+	employee_epf_component, vpf_component = get_employee_components()
 
 	if employee_epf > 0:
 		doc.append(
 			"deductions",
-			{"salary_component": EPF_EMPLOYEE_COMPONENT, "amount": employee_epf},
+			{"salary_component": employee_epf_component, "amount": employee_epf},
 		)
 
 	if vpf > 0:
 		doc.append(
 			"deductions",
-			{"salary_component": VPF_COMPONENT, "amount": vpf},
+			{"salary_component": vpf_component, "amount": vpf},
 		)
 
 
 def _remove_epf_components(doc) -> None:
 	"""Strip employee EPF rows from deductions."""
-	doc.deductions = [d for d in doc.deductions if d.salary_component not in EPF_EMPLOYEE_COMPONENTS]
+	employee_components = get_employee_components()
+	doc.deductions = [d for d in doc.deductions if d.salary_component not in employee_components]
 
 
 def _epfo_round(amount: float) -> int:

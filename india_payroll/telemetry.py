@@ -15,10 +15,7 @@ from frappe.utils.telemetry import is_pulse_enabled as is_enabled
 from frappe.utils.telemetry import site_age
 
 from india_payroll.india_payroll.company_settings import MULTI_COMPANY_FIELD, STATUTE_TOGGLE_FIELDS
-from india_payroll.india_payroll.epf import EPF_EMPLOYEE_COMPONENT, VPF_COMPONENT
-from india_payroll.india_payroll.esi import ESI_EMPLOYEE_COMPONENT
-from india_payroll.india_payroll.lwf import LWF_SALARY_COMPONENT
-from india_payroll.india_payroll.professional_tax import PT_SALARY_COMPONENT
+from india_payroll.india_payroll.statutory_components import get_statutory_component
 from india_payroll.india_payroll.tds.data_assembly import get_income_tax_components
 
 APP = "india_payroll"
@@ -41,12 +38,13 @@ FIXED_VOCABULARIES = {
 	"part": {"A", "B"},
 }
 
-STATUTORY_COMPONENTS = {
-	"professional_tax": (PT_SALARY_COMPONENT,),
-	"esic": (ESI_EMPLOYEE_COMPONENT,),
-	"lwf": (LWF_SALARY_COMPONENT,),
-	"epf": (EPF_EMPLOYEE_COMPONENT,),
-	"vpf": (VPF_COMPONENT,),
+# event name of a statute -> the statutory row that shows it was deducted
+STATUTORY_COMPONENT_KEYS = {
+	"professional_tax": "professional_tax",
+	"esic": "esi_employee",
+	"lwf": "lwf",
+	"epf": "epf_employee",
+	"vpf": "vpf",
 }
 
 SETTINGS_FIELDS = (*STATUTE_TOGGLE_FIELDS.values(), MULTI_COMPANY_FIELD, "enable_tds_filing")
@@ -192,8 +190,8 @@ def on_payroll_settings_update(doc, method=None):
 
 def on_salary_slip_submit(doc, method=None):
 	components = {row.salary_component for row in doc.get("deductions") or []}
-	for statute, names in STATUTORY_COMPONENTS.items():
-		if components.intersection(names):
+	for statute, component_key in STATUTORY_COMPONENT_KEYS.items():
+		if get_statutory_component(component_key) in components:
 			capture_first(f"first_{statute}_deducted")
 
 	_queue_submitted_slip(doc.name)
@@ -261,8 +259,10 @@ def flush_submitted_slips() -> None:
 			"companies": companies,
 			"via_payroll_entry": pending["via_payroll_entry"],
 			**{
-				f"slips_with_{statute}": slips_with(SalaryDetail.salary_component.isin(names))
-				for statute, names in STATUTORY_COMPONENTS.items()
+				f"slips_with_{statute}": slips_with(
+					SalaryDetail.salary_component == get_statutory_component(component_key)
+				)
+				for statute, component_key in STATUTORY_COMPONENT_KEYS.items()
 			},
 			"slips_with_income_tax": slips_with(income_tax_row),
 			**{f"{statute}_enabled": enabled for statute, enabled in _statutory_flags(settings).items()},

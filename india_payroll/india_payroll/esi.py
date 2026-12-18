@@ -5,8 +5,11 @@ from frappe.utils import flt
 
 from india_payroll.india_payroll.company_settings import is_statutory_enabled
 from india_payroll.india_payroll.epf import PF_WAGE_COMPONENT_PATTERNS
+from india_payroll.india_payroll.statutory_components import get_statutory_component
 from india_payroll.india_payroll.utils import get_slip_ssa_values
 
+# Default names. Payroll Settings can name another component, so read the
+# name in use with get_statutory_component().
 ESI_EMPLOYEE_COMPONENT = "Employee State Insurance"
 ESI_EMPLOYER_COMPONENT = "Employer State Insurance"
 
@@ -109,14 +112,15 @@ def apply_esi(doc, method=None) -> None:
 def _employee_component_exists() -> bool:
 	"""Only the employee component gates the deduction. The employer component is
 	written elsewhere, so a missing one must not stop the employee's share."""
-	if frappe.db.exists("Salary Component", ESI_EMPLOYEE_COMPONENT):
+	employee_component = get_statutory_component("esi_employee")
+	if frappe.db.exists("Salary Component", employee_component):
 		return True
 
 	frappe.msgprint(
 		frappe._(
 			"Salary Component <b>{0}</b> not found. "
 			"Please reinstall the India Payroll app or create it manually."
-		).format(ESI_EMPLOYEE_COMPONENT),
+		).format(employee_component),
 		indicator="orange",
 		alert=True,
 	)
@@ -147,7 +151,8 @@ def _has_esi_wage_component(earnings) -> bool:
 
 def _remove_esi_components(doc) -> None:
 	"""Remove the employee ESI row from the salary slip."""
-	doc.deductions = [d for d in doc.deductions if d.salary_component != ESI_EMPLOYEE_COMPONENT]
+	employee_component = get_statutory_component("esi_employee")
+	doc.deductions = [d for d in doc.deductions if d.salary_component != employee_component]
 
 
 def _update_esi_in_salary_slip(doc, split) -> None:
@@ -155,7 +160,10 @@ def _update_esi_in_salary_slip(doc, split) -> None:
 	_remove_esi_components(doc)
 
 	if split.employee > 0:
-		doc.append("deductions", {"salary_component": ESI_EMPLOYEE_COMPONENT, "amount": split.employee})
+		doc.append(
+			"deductions",
+			{"salary_component": get_statutory_component("esi_employee"), "amount": split.employee},
+		)
 
 
 def get_employer_contributions(earnings, config, *, paid_field="amount", company=None) -> dict:
@@ -163,12 +171,13 @@ def get_employer_contributions(earnings, config, *, paid_field="amount", company
 
 	Returns zero rather than omitting it, so a stale row gets cleared.
 	"""
+	employer_component = get_statutory_component("esi_employer")
 	if not is_statutory_enabled("esic", company):
-		return {ESI_EMPLOYER_COMPONENT: 0.0}
+		return {employer_component: 0.0}
 
 	split = get_esi_split(
 		esi_wage(earnings, paid_field),
 		is_person_with_disability=bool(config.get("is_person_with_disability")),
 		ceiling_gross=esi_wage(earnings, "default_amount"),
 	)
-	return {ESI_EMPLOYER_COMPONENT: split.employer}
+	return {employer_component: split.employer}

@@ -7,7 +7,8 @@ from frappe.query_builder import DocType
 from frappe.utils import flt, getdate
 
 from india_payroll.india_payroll.company_settings import get_applicable_companies
-from india_payroll.india_payroll.lwf import LWF_SALARY_COMPONENT, LWF_STATE_CONFIG, _is_deduction_month
+from india_payroll.india_payroll.lwf import LWF_STATE_CONFIG, _is_deduction_month
+from india_payroll.india_payroll.statutory_components import get_statutory_component
 from india_payroll.india_payroll.utils import get_effective_ssa_values, get_slips_with_deduction
 
 _MONTHS = {
@@ -215,7 +216,7 @@ def _filter_in_scope(rows, applicable_companies):
 	if applicable_companies is None:
 		return rows
 
-	with_lwf = get_slips_with_deduction([r.slip for r in rows], [LWF_SALARY_COMPONENT])
+	with_lwf = get_slips_with_deduction([r.slip for r in rows], [get_statutory_component("lwf")])
 	return [r for r in rows if r.company in applicable_companies or r.slip in with_lwf]
 
 
